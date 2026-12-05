@@ -2,8 +2,51 @@ local api = vim.api
 local settings = require("speedtyper.settings")
 local util = require("speedtyper.util")
 
+local BORDER_WIDTH = 2
+local EXTRA_SPACE = " " -- at the end of the sentence
+local MAX_ENDING_PUNCT_WIDTH = 3 -- "..."
+local PAIR_CHANCE = 0.04
+local OTHER_PUNCT_CHANCE = 0.25
+
+local ENDING_PUNCT = {
+    { value = ".", weight = 60 },
+    { value = "?", weight = 15 },
+    { value = "!", weight = 15 },
+    { value = "...", weight = 7 },
+    { value = "!?", weight = 3 },
+}
+local OTHER_PUNCT = {
+    { value = ",", weight = 70 },
+    { value = ";", weight = 15 },
+    { value = ":", weight = 15 },
+}
+local SURROUNDING_PUNCT = {
+    { value = { '"', '"' }, weight = 40 },
+    { value = { "'", "'" }, weight = 25 },
+    { value = { "(", ")" }, weight = 25 },
+    { value = { "[", "]" }, weight = 10 },
+}
+
+---@generic T
+---@param items { value: T, weight: number }[]
+---@return T
+local function pick_weighted(items)
+    local total = 0
+    for _, item in ipairs(items) do
+        total = total + item.weight
+    end
+    local r = math.random() * total
+    for _, item in ipairs(items) do
+        r = r - item.weight
+        if r <= 0 then
+            return item.value
+        end
+    end
+    return items[#items].value
+end
+
 ---@class speedtyper.text_generator
----@field selected_lang string
+---@field selected_lang string?
 ---@field words string[]
 ---@field last_word_idx integer
 ---@field randomize boolean
@@ -11,8 +54,7 @@ local Text = {}
 Text.__index = Text
 
 function Text.new()
-    local self = setmetatable({ words = {}, last_word_idx = 0, randomize = true }, Text)
-    return self
+    return setmetatable({ words = {}, last_word_idx = 0, randomize = true }, Text)
 end
 
 function Text:update_lang()
@@ -21,18 +63,30 @@ function Text:update_lang()
         return
     end
     self.selected_lang = lang
-    local file = io.open(
-        ("%s/assets/languages/%s.json"):format(util.get_plugin_path(), self.selected_lang),
-        "r"
-    )
+
+    local path = ("%s/assets/languages/%s.json"):format(util.get_plugin_path(), lang)
+    local words
+    local file = io.open(path, "r")
     if file then
-        local json = file:read("*a")
-        self.words = vim.json.decode(json).words or {}
+        local content = file:read("*a")
         file:close()
+        local ok, decoded = pcall(vim.json.decode, content)
+        if
+            ok
+            and type(decoded) == "table"
+            and type(decoded.words) == "table"
+            and #decoded.words > 0
+        then
+            words = decoded.words
+        end
+    end
+
+    if words then
+        self.words = words
     else
         self.words = {}
         require("speedtyper.notify").notify(
-            ("Invalid language: %s"):format(self.selected_lang),
+            ("Invalid language: %s"):format(lang),
             vim.log.levels.ERROR,
             settings:get_selected("notify_method")
         )
@@ -52,69 +106,76 @@ function Text:reset()
     self.last_word_idx = 0
 end
 
+---@private
+---@param max_len integer
+---@return integer
+local function usable_width(max_len)
+    local width = max_len - 2 * BORDER_WIDTH - #EXTRA_SPACE
+    if settings.round.text_variant.punctuation then
+        width = width - MAX_ENDING_PUNCT_WIDTH
+    end
+    return width
+end
+
 ---@param max_len integer
 ---@return string
 function Text:generate_sentence(max_len)
-    local border_width = 2
-    local extra_space = " " -- at the end of the sentence
-    local usable_width = max_len - 2 * border_width - #extra_space -- 2 * border -> left and right border
-    local sentence = self:get_word()
-    if sentence == "" then
+    local width = usable_width(max_len)
+    local first = self:get_word()
+    if first == "" then
         return ""
     end
-    local word = self:get_word()
-    while api.nvim_strwidth(sentence) + api.nvim_strwidth(word) < usable_width do
+    local sentence = Text.start_sentence(first)
+
+    while true do
+        local word = self:get_word()
         if word == "" then
             break
         end
-        sentence = ("%s%s %s"):format(sentence, self.get_punctuation(false), word)
-        word = self:get_word()
+        local decorated = Text.maybe_surround(word)
+        if api.nvim_strwidth(sentence) + api.nvim_strwidth(decorated) >= width then
+            self:unget_word() -- don't lose it when using custom words
+            break
+        end
+        sentence = ("%s%s %s"):format(sentence, Text.get_punctuation(false), decorated)
     end
 
-    if settings.round.text_variant.punctuation then
-        sentence = self.capitalize_word(sentence)
-    end
-    return ("%s%s%s"):format(sentence, self.get_punctuation(true), extra_space)
+    return ("%s%s%s"):format(sentence, Text.get_punctuation(true), EXTRA_SPACE)
 end
 
 ---@param win_width integer
 ---@param n integer
 ---@return string[]
 function Text:generate_n_words_text(win_width, n)
-    if n == 0 then
-        return {}
-    end
-
     local text = {}
+    local width = usable_width(win_width)
+    local sentence ---@type string?
 
-    local border_width = 2
-    local extra_space = " " -- at the end of the sentence
-    local usable_width = win_width - 2 * border_width - #extra_space -- 2 * border -> left and right border
-
-    local sentence = self:get_word()
-    if settings.round.text_variant.punctuation then
-        sentence = self.capitalize_word(sentence)
-    end
-    local word = self:get_word()
-    n = n - 1
-
-    while n > 0 do
-        if api.nvim_strwidth(sentence) + api.nvim_strwidth(word) >= usable_width then
-            table.insert(text, ("%s%s%s"):format(sentence, self.get_punctuation(true), extra_space))
-            sentence = word
-            if settings.round.text_variant.punctuation then
-                sentence = self.capitalize_word(sentence)
-            end
-        else
-            sentence = ("%s%s %s"):format(sentence, self.get_punctuation(false), word)
+    for _ = 1, n do
+        local word = self:get_word()
+        if word == "" then
+            break -- custom words exhausted
         end
-        word = self:get_word()
-        n = n - 1
+        if not sentence then
+            sentence = Text.start_sentence(word)
+        else
+            local decorated = Text.maybe_surround(word)
+            if api.nvim_strwidth(sentence) + api.nvim_strwidth(decorated) >= width then
+                table.insert(
+                    text,
+                    ("%s%s%s"):format(sentence, Text.get_punctuation(true), EXTRA_SPACE)
+                )
+                sentence = Text.start_sentence(word)
+            else
+                sentence = ("%s%s %s"):format(sentence, Text.get_punctuation(false), decorated)
+            end
+        end
     end
 
-    -- finish the last sentence
-    table.insert(text, ("%s%s"):format(sentence, self.get_punctuation(true)))
-
+    if sentence then
+        -- finish the last sentence
+        table.insert(text, ("%s%s"):format(sentence, Text.get_punctuation(true)))
+    end
     return text
 end
 
@@ -131,31 +192,40 @@ end
 
 ---@private
 ---returns a string representation of a number from range [0, 10000)
----with equal probability for 1-digit number, 2-digit number,
----3-digit number and 4-digit number
+---with equal probability for 1-digit, 2-digit, 3-digit and 4-digit numbers
 ---@return string
 function Text.get_number()
     local n_digits = math.random(1, 4)
-    return tostring(math.random(0, 10 ^ n_digits - 1))
+    return tostring(math.random(0, math.floor(10 ^ n_digits) - 1))
 end
 
----if number modifier is active then there is 10% chance
----for this function to return the string representation
----of some number from range [0, 10000)
+---if the numbers modifier is active there is a 10% chance
+---for this function to return a number from range [0, 10000).
+---Returns "" when there are no words (or custom words are exhausted).
 ---@return string
 function Text:get_word()
     if not self.randomize then
-        self.last_word_idx = self.last_word_idx + 1
-        if self.last_word_idx > #self.words then
+        if self.last_word_idx >= #self.words then
             return ""
         end
+        self.last_word_idx = self.last_word_idx + 1
         return self.words[self.last_word_idx]
     end
-    local number = settings.round.text_variant.numbers
-    if number and math.random() < 0.1 then
+    if #self.words == 0 then
+        return ""
+    end
+    if settings.round.text_variant.numbers and math.random() < 0.1 then
         return self.get_number()
     end
     return self.words[math.random(#self.words)]
+end
+
+---@private
+---puts the last word back (custom words only; random words can just be discarded)
+function Text:unget_word()
+    if not self.randomize and self.last_word_idx > 0 then
+        self.last_word_idx = self.last_word_idx - 1
+    end
 end
 
 ---@private
@@ -166,28 +236,43 @@ function Text.capitalize_word(word)
 end
 
 ---@private
----if punctuation modifier is active then there is a 25% chance
----for this function to return the word+punctuation string
----@param ending boolean if true function must return an ending character
+---first word of a sentence: capitalized if punctuation is on, never wrapped
+---@param word string
+---@return string
+function Text.start_sentence(word)
+    if settings.round.text_variant.punctuation then
+        return Text.capitalize_word(word)
+    end
+    return word
+end
+
+---@private
+---with punctuation on, occasionally wraps a word in a matching pair like "word" or (word)
+---@param word string
+---@return string
+function Text.maybe_surround(word)
+    if not settings.round.text_variant.punctuation or math.random() >= PAIR_CHANCE then
+        return word
+    end
+    local pair = pick_weighted(SURROUNDING_PUNCT)
+    return pair[1] .. word .. pair[2]
+end
+
+---@private
+---if the punctuation modifier is active, returns a weighted random mark
+---@param ending boolean if true, always returns an ending mark;
+---otherwise a mid-sentence mark with a 25% chance, else ""
 ---@return string
 function Text.get_punctuation(ending)
     if not settings.round.text_variant.punctuation then
         return ""
     end
-
-    -- TODO: fine tune this (e.g. ',' should have a much bigger probability than ':' and ';')
-    local ending_punct = { ".", "!", "?", "!?", "..." }
-    local other_punct = { ",", ":", ";" }
-    -- TODO: implement logic for surrounding_punct, for example if there is '(' then there should be ")" as well
-    -- local surrounding_punct = { "'", '"', "(", ")" }
-
     if ending then
-        return ending_punct[math.random(1, #ending_punct)]
-    elseif math.random() < 0.25 then
-        return other_punct[math.random(1, #other_punct)]
-    else
-        return ""
+        return pick_weighted(ENDING_PUNCT)
+    elseif math.random() < OTHER_PUNCT_CHANCE then
+        return pick_weighted(OTHER_PUNCT)
     end
+    return ""
 end
 
 return Text.new()
