@@ -19,27 +19,48 @@ PaceCursor.__index = PaceCursor
 ---@param line_lengths integer[]
 ---@return speedtyper.pace_cursor
 function PaceCursor.new(line_lengths)
+    local constants = require("speedtyper.constants")
+    local util = require("speedtyper.util")
+
+    -- Use vim.tbl_get for safer access with default values
+    local pace_cursor_speed = vim.tbl_get(settings, "general", "pace_cursor_speed") or 100
+    local word_length = vim.tbl_get(constants, "word_length") or 5
+
     local self = setmetatable({
         line = constants.text_first_line,
         col = 0,
         interval = constants.min_to_sec
-            / (settings:get_selected("pace_cursor_speed") * constants.word_length)
+            / (pace_cursor_speed * word_length)
             * constants.sec_to_ms,
-        line_lengths = line_lengths,
+        line_lengths = line_lengths or {},
         total_len_before = 0,
         total_len_after = 0,
         timer = vim.uv.new_timer(),
     }, PaceCursor)
 
-    self.extm_id =
-        api.nvim_buf_set_extmark(vim.g.speedtyper_bufnr, vim.g.speedtyper_ns_id, self.line, 0, {
-            virt_text = { { "", "speedtyper.hl.cursor" } },
-            virt_text_win_col = self.col,
-            priority = constants.pace_cursor_extmark_priority,
-        })
+    -- Safely set the extmark, handle case where bufnr might not be valid yet
+    local bufnr = vim.g.speedtyper_bufnr
+    if api.nvim_buf_is_valid(bufnr) then
+        self.extm_id =
+            api.nvim_buf_set_extmark(bufnr, vim.g.speedtyper_ns_id, self.line, 0, {
+                virt_text = { { "", "speedtyper.hl.cursor" } },
+                virt_text_win_col = self.col,
+                priority = constants.pace_cursor_extmark_priority,
+            })
+    else
+        self.extm_id = -1
+    end
 
-    while #self.line_lengths > constants.text_num_lines do
-        util.remove_element(self.line_lengths, self.line_lengths[#self.line_lengths])
+    -- Safely trim line_lengths to max text_num_lines
+    if self.line_lengths and #self.line_lengths > constants.text_num_lines then
+        local success = pcall(
+            util.remove_element,
+            self.line_lengths,
+            self.line_lengths[#self.line_lengths]
+        )
+        if not success then
+            self.line_lengths = {}
+        end
     end
 
     self.shape = self.get_cursor_char()
@@ -58,11 +79,15 @@ function PaceCursor:move_up(line_lengths)
 
     if self.total_len_after > 0 then
         if #line_lengths < constants.text_num_lines then
-            return
-        end
-        if self.total_len_after > line_lengths[#line_lengths] then
-            self.total_len_after = self.total_len_after - #line_lengths[#line_lengths]
+            -- Not enough lines to display the cursor, reset position
+            self.total_len_after = 0
+            self.col = 0
+            self.line = constants.text_first_line
         else
+            -- Adjust total_len_after if it exceeds the last line length
+            if self.total_len_after > #line_lengths then
+                self.total_len_after = #line_lengths
+            end
             self.col = self.total_len_after
             self.line = constants.text_first_line + #line_lengths - 1
             self.total_len_after = 0
@@ -119,21 +144,22 @@ function PaceCursor:stop()
         self.timer:close()
         self.timer = nil
     end
-    if self.extm_id then
+    -- Safely delete the extmark, handle case where extm_id is nil or invalid
+    if self.extm_id and self.extm_id > 0 then
         pcall(
             api.nvim_buf_del_extmark,
             vim.g.speedtyper_bufnr,
             vim.g.speedtyper_ns_id,
             self.extm_id
         )
-        self.extm_id = nil
     end
+    self.extm_id = nil
 end
 
 ---@private
 ---@param visible boolean
 function PaceCursor:show_cursor(visible)
-    if not self.extm_id then
+    if not self.extm_id or self.extm_id < 0 then
         return
     end
     api.nvim_buf_set_extmark(vim.g.speedtyper_bufnr, vim.g.speedtyper_ns_id, self.line, 0, {
