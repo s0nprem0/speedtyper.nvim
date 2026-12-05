@@ -2,15 +2,16 @@
 
 Practice typing in Neovim!
 
-## 📜 Table of Contents
+> **Note:** This is a fork of the original [speedtyper.nvim](https://github.com/NStefan002/speedtyper.nvim) by
+> NStefan002.
+>
+> Original project is licensed under GNU General Public License v3.0 (GPL-3.0). See the [LICENSE](LICENSE) file for full
+> license terms.
 
-- [🔥 Features](#-features)
-- [📦 Installation](#-installation)
-- [💻 Commands](#-commands)
-- [🔧 Settings](#-settings)
-- [🤝 Contributing](#-contributing)
-- [🎭 Credits](#-credits)
-- [👀 See Also](#-see-also)
+## 📜 License
+
+This fork is licensed under the same [GNU General Public License v3.0](LICENSE) as the original project. Modifications
+and improvements are copyright (c) 2026 s0nprem0.
 
 ## 🔥 Features
 
@@ -18,27 +19,29 @@ Practice typing in Neovim!
   - `time` - type as many words as you can in a given time
   - `words` - type a given number of words as fast as possible
   - `custom` - paste your own text and type it
-  - `rain` - coming soon
+  - `rain` - improved rain mode with life system and direction control
 - Vast amount of settings (see [settings](#-settings))
 - Sounds when typing or making mistakes
 - Customizable colors (see [contributing](#-contributing) if you want to submit your own colorscheme)
 - Customizable keybindings
 - Lots of different languages to choose from (both natural and programming languages)
-- Support for utf-8 characters
+- Support for utf-8 characters (enhanced with `nvim_strwidth`)
+- Pace cursor with improved edge-case handling
+- Additional stats: WPM, RWPM, accuracy, and more
 
 ## 📦 Installation
 
 <!-- prettier-ignore -->
 > [!NOTE]
 > Neovim version 0.10.4 or higher is required.
->
+
 > Nerd Fonts are optional, run `:SpeedtyperSettings demojify on` if you don't have them installed.
 
 [lazy](https://github.com/folke/lazy.nvim):
 
 ```lua
 return {
-    "NStefan002/speedtyper.nvim",
+    "s0nprem0/speedtyper.nvim",
     branch = "v2",
     lazy = false,
 }
@@ -85,11 +88,17 @@ option. If you don't provide a value for an option, the current value will be sh
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+We welcome contributions! Please see the contributing guide for details on how to submit bug reports, feature requests,
+and pull goals.
+
 ## 🎭 Credits
 
+- Original project: [speedtyper.nvim by NStefan002](https://github.com/NStefan002/speedtyper.nvim) — GPL v3.0
 - [Sounds](https://www.kenney.nl/assets/interface-sounds)
 - [Languages](https://monkeytype.com)
+- This fork includes improvements from community contributions and code quality fixes
 
 ## 👀 See Also
 
 - [typr](https://github.com/nvzone/typr)
+
