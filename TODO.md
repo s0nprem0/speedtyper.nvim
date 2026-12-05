@@ -54,10 +54,10 @@ List of planned features and bug fixes.
   - [x] live_progress
   - [ ] average_speed
   - [ ] average_accuracy
-  - [ ] rain_direction
-  - [ ] rain_lives
-  - [ ] rain_starting_speed
-  - [ ] rain_speed_increase
+  - [x] rain_direction
+  - [x] rain_lives
+  - [x] rain_starting_speed
+  - [x] rain_speed_increase
   - [x] demojify
   - [x] debug_mode
   - [x] reset settings

@@ -29,6 +29,9 @@
 ---@field demojify string
 ---@field debug_mode string
 ---@field keymaps string
+---@field rain_direction string
+---@field rain_starting_speed string
+---@field rain_speed_increase string
 local Instructions = {}
 Instructions.__index = Instructions
 
@@ -44,7 +47,6 @@ Type the given number of
 words as fast as you can.
 ]],
         rain = [[
-    [ Coming soon! ]
 Type the falling words
 before they reach the bottom.
 ]],
@@ -148,6 +150,23 @@ Show the average accuracy of the last
 ]],
         demojify = [[
 If enabled, emojis will not be displayed.
+]],
+        rain_direction = [[
+Set the direction in which words
+fall in rain mode.
+Available directions:
+  - `down` (default)
+  - `up`
+  - `left`
+  - `right`
+]],
+        rain_starting_speed = [[
+Set the initial falling speed
+of words in rain mode (words per minute).
+]],
+        rain_speed_increase = [[
+Set how much the speed increases
+each interval in rain mode.
 ]],
         notify_method = [[
 Select how to display notifications.

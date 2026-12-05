@@ -25,16 +25,34 @@ local WIS = {}
 WIS.__index = WIS
 
 ---@param word string
-function WIS.new(word)
+---@param direction? string
+function WIS.new(word, direction)
+    direction = direction or "down"
+    local win_width = api.nvim_win_get_width(vim.g.speedtyper_winnr)
+    local win_height = api.nvim_win_get_height(vim.g.speedtyper_winnr)
+    local word_width = api.nvim_strwidth(word)
+    
+    local start_row, start_col
+    if direction == "down" then
+        start_row = 0
+        start_col = math.random(0, math.max(0, win_width - word_width))
+    elseif direction == "up" then
+        start_row = win_height - 3
+        start_col = math.random(0, math.max(0, win_width - word_width))
+    elseif direction == "left" then
+        start_row = math.random(0, math.max(0, win_height - 3))
+        start_col = win_width - word_width
+    elseif direction == "right" then
+        start_row = math.random(0, math.max(0, win_height - 3))
+        start_col = 0
+    else
+        start_row = 0
+        start_col = math.random(0, math.max(0, win_width - word_width))
+    end
+
     local self = setmetatable({
         word = word,
-        pos = {
-            0,
-            math.random(
-                0,
-                api.nvim_win_get_width(vim.g.speedtyper_winnr) - api.nvim_strwidth(word)
-            ),
-        },
+        pos = { start_row, start_col },
         extm_id = -1,
         typed = false,
         match_end = 0,
@@ -103,6 +121,9 @@ end
 ---@field private input_box_border_extm_ids integer[]
 ---@field private wpm integer
 ---@field private wpm_increase_interval integer
+---@field private rain_direction string
+---@field private rain_starting_speed integer
+---@field private rain_speed_increase integer
 local Rain = require("speedtyper.game_modes._game_mode"):new({
     typed_word = "",
     lives_extm_id = nil,
@@ -153,6 +174,10 @@ function Rain:reset_values()
     self.text_generator:update_lang()
     self.wpm = settings:get_selected("rain_starting_wpm")
     self.wpm_increase_interval = settings:get_selected("rain_wpm_increase_interval")
+    self.rain_direction = settings:get_selected("rain_direction") or "down"
+    self.rain_starting_speed = settings:get_selected("rain_starting_speed") or 30
+    self.rain_speed_increase = settings:get_selected("rain_speed_increase") or 1
+    self.current_speed = self.rain_starting_speed
 end
 
 ---@private
@@ -162,16 +187,63 @@ function Rain:set_extmarks() end
 ---@param add_new boolean
 function Rain:update_extmarks(add_new)
     if add_new then
-        for i, _ in ipairs(self.words_in_sight) do
-            self.words_in_sight[i]:update_extmark()
-            self.words_in_sight[i].pos[1] = self.words_in_sight[i].pos[1] + 1
+        local win_width = api.nvim_win_get_width(vim.g.speedtyper_winnr)
+        local win_height = api.nvim_win_get_height(vim.g.speedtyper_winnr)
+        local direction = self.rain_direction or "down"
+        
+        for i = #self.words_in_sight, 1, -1 do
+            local wis = self.words_in_sight[i]
+            wis:update_extmark()
+            
+            if direction == "down" then
+                wis.pos[1] = wis.pos[1] + 1
+                -- Check if word went past bottom
+                if wis.pos[1] >= win_height - 2 then
+                    if not wis.typed then
+                        self.lives = self.lives - 1
+                    end
+                    wis:del_extmark()
+                    table.remove(self.words_in_sight, i)
+                end
+            elseif direction == "up" then
+                wis.pos[1] = wis.pos[1] - 1
+                -- Check if word went past top
+                if wis.pos[1] < 0 then
+                    if not wis.typed then
+                        self.lives = self.lives - 1
+                    end
+                    wis:del_extmark()
+                    table.remove(self.words_in_sight, i)
+                end
+            elseif direction == "left" then
+                wis.pos[2] = wis.pos[2] - 1
+                -- Check if word went past left edge
+                local word_width = api.nvim_strwidth(wis.word)
+                if wis.pos[2] <= -word_width then
+                    if not wis.typed then
+                        self.lives = self.lives - 1
+                    end
+                    wis:del_extmark()
+                    table.remove(self.words_in_sight, i)
+                end
+            elseif direction == "right" then
+                wis.pos[2] = wis.pos[2] + 1
+                -- Check if word went past right edge
+                if wis.pos[2] >= win_width then
+                    if not wis.typed then
+                        self.lives = self.lives - 1
+                    end
+                    wis:del_extmark()
+                    table.remove(self.words_in_sight, i)
+                end
+            end
         end
     else
-        for i, _ in ipairs(self.words_in_sight) do
-            if self.words_in_sight[i]:check(self.typed_word) then
+        for i, wis in ipairs(self.words_in_sight) do
+            if wis:check(self.typed_word) then
                 self.clear_box_text()
             end
-            self.words_in_sight[i]:update_extmark()
+            wis:update_extmark()
         end
     end
 end
@@ -195,11 +267,36 @@ function Rain:handle_typing(args)
 end
 
 ---@private
-function Rain:live_progress_text() end
+function Rain:live_progress_text()
+    local direction = self.rain_direction or "down"
+    return string.format("Lives: %d | Speed: %d wpm (+%d/sec) | Dir: %s",
+        self.lives, self.current_speed, self.rain_speed_increase, direction)
+end
 
 ---@private
 ---@param text string
-function Rain:update_info_line(text) end
+function Rain:update_info_line(text)
+    if not util.speedtyper_is_active() then
+        return
+    end
+
+    self.info_extm_id = api.nvim_buf_set_extmark(
+        vim.g.speedtyper_bufnr,
+        vim.g.speedtyper_ns_id,
+        constants.info_line,
+        0,
+        {
+            virt_text = {
+                {
+                    text,
+                    "speedtyper.hl.main",
+                },
+            },
+            id = self.info_extm_id,
+            priority = constants.extmark_priority,
+        }
+    )
+end
 
 ---@private
 function Rain:start_game()
@@ -227,29 +324,29 @@ function Rain:start_timer()
     if not self.timer then
         self.timer = vim.uv.new_timer()
     end
-    local time_until_wpm_increase = self.wpm_increase_interval
-    self.time_sec = constants.min_to_sec / self.wpm
+    self.current_speed = self.rain_starting_speed
+    local time_until_speed_increase = self.rain_wpm_increase_interval
+    self.time_sec = constants.min_to_sec / self.current_speed
     self.timer:start(
         0,
         100,
         vim.schedule_wrap(function()
             self.time_sec = self.time_sec + 0.1
-            time_until_wpm_increase = time_until_wpm_increase - 0.1
+            time_until_speed_increase = time_until_speed_increase - 0.1
 
-            if time_until_wpm_increase < 0 then
-                time_until_wpm_increase = self.wpm_increase_interval
-                self.wpm = self.wpm + 1
+            if time_until_speed_increase < 0 then
+                time_until_speed_increase = self.rain_wpm_increase_interval
+                self.current_speed = self.current_speed + self.rain_speed_increase
             end
 
-            if self.time_sec > constants.min_to_sec / self.wpm then
-                -- TODO: call this func when you finish everything
-                -- self:update_info_line(self:live_progress_text())
+            if self.time_sec > constants.min_to_sec / self.current_speed then
+                self:update_info_line(self:live_progress_text())
 
                 self:add_new_word()
 
                 self:update_extmarks(true)
 
-                self.time_sec = self.time_sec - constants.min_to_sec / self.wpm
+                self.time_sec = self.time_sec - constants.min_to_sec / self.current_speed
             end
         end)
     )
@@ -381,7 +478,11 @@ end
 
 ---@private
 function Rain:add_new_word()
-    if #self.words_in_sight >= api.nvim_win_get_height(vim.g.speedtyper_winnr) - 2 then
+    local max_words = (self.rain_direction == "left" or self.rain_direction == "right")
+        and (api.nvim_win_get_width(vim.g.speedtyper_winnr) - 2)
+        or (api.nvim_win_get_height(vim.g.speedtyper_winnr) - 2)
+    
+    if #self.words_in_sight >= max_words then
         -- remove last word
         ---@type speedtyper.rain.word_in_sight
         local wis = table.remove(self.words_in_sight, #self.words_in_sight)
@@ -404,7 +505,7 @@ function Rain:add_new_word()
             end)
             :totable()
     end
-    local new_wis = WIS.new(new_word)
+    local new_wis = WIS.new(new_word, self.rain_direction)
     new_wis:set_extmark()
     table.insert(self.words_in_sight, 1, new_wis)
 end

@@ -49,6 +49,9 @@ local util = require("speedtyper.util")
 ---@field rain_lives integer
 ---@field rain_starting_wpm integer
 ---@field rain_wpm_increase_interval integer
+---@field rain_direction table<"down" | "up" | "left" | "right", boolean>
+---@field rain_starting_speed integer
+---@field rain_speed_increase integer
 ---@field demojify boolean
 ---@field notify_method table<speedtyper.notify_method, boolean>
 ---@field debug_mode boolean
@@ -116,6 +119,14 @@ function Settings.new()
                 rain_lives = 3,
                 rain_starting_wpm = 30,
                 rain_wpm_increase_interval = 3,
+                rain_direction = {
+                    down = true,
+                    up = false,
+                    left = false,
+                    right = false,
+                },
+                rain_starting_speed = 30,
+                rain_speed_increase = 1,
                 -- average_speed = false,
                 -- average_accuracy = false,
                 demojify = false,
@@ -256,6 +267,13 @@ function Settings:create_user_commands()
             "rain_wpm_increase_interval",
             1,
             100
+        ),
+        rain_direction = self:create_subcmd_for_map_option("rain_direction"),
+        rain_starting_speed = self:create_subcmd_for_number_option("rain_starting_speed", 1, 100),
+        rain_speed_increase = self:create_subcmd_for_number_option(
+            "rain_speed_increase",
+            1,
+            10
         ),
         -- average_speed = self:create_subcmd_for_bool_option("average_speed"),
         -- average_accuracy = self:create_subcmd_for_bool_option("average_accuracy"),
