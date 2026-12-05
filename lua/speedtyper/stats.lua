@@ -93,10 +93,10 @@ function Stats:display_stats()
 end
 
 function Stats:reset()
-    self.wpm = nil
-    self.raw_wpm = nil
-    self.time = nil
-    self.acc = nil
+    self.wpm = 0
+    self.raw_wpm = 0
+    self.time = 0
+    self.acc = 0
     self.correct_spaces = 0
     self.length_of_correct_words = 0
     self.correct_chars = 0
@@ -221,19 +221,31 @@ end
 
 ---@private
 function Stats:calculate_wpm()
+    if self.time <= 0 then
+        self.wpm = 0
+        return
+    end
     local words = self.correct_chars / constants.word_length
     self.wpm = words / (self.time / constants.min_to_sec)
 end
 
 ---@private
 function Stats:calculate_raw_wpm()
+    if self.time <= 0 then
+        self.raw_wpm = 0
+        return
+    end
     local words = self.typed_chars / constants.word_length
     self.raw_wpm = words / (self.time / constants.min_to_sec)
 end
 
 ---@private
 function Stats:calculate_acc()
-    self.acc = (self.correct_chars / (self.correct_chars + self.typos)) * 100
+    if self.correct_chars + self.typos == 0 then
+        self.acc = 0
+    else
+        self.acc = (self.correct_chars / (self.correct_chars + self.typos)) * 100
+    end
 end
 
 return Stats.new()
