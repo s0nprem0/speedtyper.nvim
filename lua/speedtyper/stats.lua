@@ -8,6 +8,10 @@ local constants = require("speedtyper.constants")
 ---@class speedtyper.stats
 ---@field wpm number
 ---@field raw_wpm number
+---@field wps number
+---@field raw_wps number
+---@field cps number
+---@field cpm number
 ---@field time number
 ---@field acc number
 ---@field length_of_correct_words integer
@@ -28,6 +32,10 @@ function Stats.new()
     local self = setmetatable({
         wpm = 0,
         raw_wpm = 0,
+        wps = 0,
+        raw_wps = 0,
+        cps = 0,
+        cpm = 0,
         time = 0,
         acc = 0,
         correct_spaces = 0,
@@ -48,16 +56,40 @@ function Stats:display_stats()
     self:set_data()
     self:calculate_wpm()
     self:calculate_raw_wpm()
+    self:calculate_wps()
+    self:calculate_raw_wps()
+    self:calculate_cps()
+    self:calculate_cpm()
     self:calculate_acc()
 
-    -- util.clear_buffer_text(constants.win_height, vim.g.speedtyper_bufnr)
-    local wpm_text = ("WPM %.2f"):format(self.wpm)
-    local raw_wpm_text = ("RWPM %.2f"):format(self.raw_wpm)
-    local acc_text = ("Acc %.2f%%"):format(self.acc)
-    local text = util.center_text(
-        ("%s        %s        %s"):format(wpm_text, raw_wpm_text, acc_text),
-        api.nvim_win_get_width(vim.g.speedtyper_winnr)
-    )
+    local win_width = api.nvim_win_get_width(vim.g.speedtyper_winnr)
+    local separator = "    "
+
+    -- Stats in priority order; as many as fit on one line are shown so the
+    -- display adapts to the window width instead of overflowing.
+    local candidates = {
+        ("WPM %.2f"):format(self.wpm),
+        ("Raw %.2f"):format(self.raw_wpm),
+        ("Acc %.1f%%"):format(self.acc),
+        ("Time %.1fs"):format(self.time),
+        ("CPS %.1f"):format(self.cps),
+        ("CPM %.0f"):format(self.cpm),
+        ("WPS %.2f"):format(self.wps),
+        ("Raw WPS %.2f"):format(self.raw_wps),
+    }
+
+    local visible = {}
+    local used_width = 0
+    for _, part in ipairs(candidates) do
+        local added_width = (#visible == 0) and #part or (#separator + #part)
+        if #visible == 0 or used_width + added_width <= win_width - 2 then
+            table.insert(visible, part)
+            used_width = used_width + added_width
+        end
+    end
+
+    local stats_text = table.concat(visible, separator)
+    local text = util.center_text(stats_text, win_width)
     api.nvim_buf_set_lines(
         vim.g.speedtyper_bufnr,
         constants.stats_line,
@@ -70,31 +102,29 @@ function Stats:display_stats()
         util.disable_buffer_modification(vim.g.speedtyper_bufnr)
     end)
 
-    local wpm_idx = text:find("WPM") or 0
-    local raw_wpm_idx = text:find("RWPM") or 0
-    local acc_idx = text:find("Acc") or 0
-
-    ---NOTE: this will highlight one char after text, but in this case I think it looks cool
-    ---@param col_start integer
-    ---@param len integer
-    local function hl_stats(col_start, len)
+    -- Highlight the label (first token) of each visible stat
+    local offset = math.floor((win_width - api.nvim_strwidth(stats_text)) / 2)
+    for _, part in ipairs(visible) do
+        local label_end = part:find(" ") or #part
         api.nvim_buf_add_highlight(
             vim.g.speedtyper_bufnr,
             vim.g.speedtyper_ns_id,
             "speedtyper.hl.main",
             constants.stats_line,
-            col_start - 1,
-            col_start + len
+            offset,
+            offset + label_end - 1
         )
+        offset = offset + #part + #separator
     end
-    hl_stats(wpm_idx, #wpm_text)
-    hl_stats(raw_wpm_idx, #raw_wpm_text)
-    hl_stats(acc_idx, #acc_text)
 end
 
 function Stats:reset()
     self.wpm = 0
     self.raw_wpm = 0
+    self.wps = 0
+    self.raw_wps = 0
+    self.cps = 0
+    self.cpm = 0
     self.time = 0
     self.acc = 0
     self.correct_spaces = 0
@@ -154,7 +184,7 @@ end
 ---@param line integer
 ---@param col integer
 function Stats.mark_typo(line, col)
-    if vim.g.speedtyper_bufnr == -1 or not settings:get_selected("indicate_typos") then
+    if line < 0 or vim.g.speedtyper_bufnr == -1 or not settings:get_selected("indicate_typos") then
         return
     end
 
@@ -172,7 +202,7 @@ end
 ---@param line integer
 ---@param col integer
 function Stats.mark_char(line, col)
-    if vim.g.speedtyper_bufnr == -1 then
+    if line < 0 or vim.g.speedtyper_bufnr == -1 then
         return
     end
 
@@ -192,6 +222,11 @@ function Stats:set_data()
     ---@type speedtyper.char_info[]
     local text_info = self.text_info:get_table()
     self.typed_chars = #text_info
+    -- reset accumulators so this function is idempotent (it can be called
+    -- more than once per round, e.g. when redisplaying stats)
+    self.correct_spaces = 0
+    self.length_of_correct_words = 0
+    self.correct_chars = 0
     local word_len = 0
     local word_is_correct = true
     for _, info in ipairs(text_info) do
@@ -240,6 +275,44 @@ function Stats:calculate_raw_wpm()
 end
 
 ---@private
+function Stats:calculate_wps()
+    if self.time <= 0 then
+        self.wps = 0
+        return
+    end
+    local words = self.correct_chars / constants.word_length
+    self.wps = words / self.time
+end
+
+---@private
+function Stats:calculate_raw_wps()
+    if self.time <= 0 then
+        self.raw_wps = 0
+        return
+    end
+    local words = self.typed_chars / constants.word_length
+    self.raw_wps = words / self.time
+end
+
+---@private
+function Stats:calculate_cps()
+    if self.time <= 0 then
+        self.cps = 0
+        return
+    end
+    self.cps = self.correct_chars / self.time
+end
+
+---@private
+function Stats:calculate_cpm()
+    if self.time <= 0 then
+        self.cpm = 0
+        return
+    end
+    self.cpm = self.cps * constants.min_to_sec
+end
+
+---@private
 function Stats:calculate_acc()
     if self.correct_chars + self.typos == 0 then
         self.acc = 0
@@ -248,4 +321,4 @@ function Stats:calculate_acc()
     end
 end
 
-return Stats.new()
+return Stats

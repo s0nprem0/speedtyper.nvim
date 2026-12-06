@@ -28,7 +28,7 @@ function GM:new(o)
         time_sec = 0,
         word_count = 0,
         text_generator = require("speedtyper.text_generator"),
-        stats = require("speedtyper.stats"),
+        stats = require("speedtyper.stats"):new(),
         ignore_next_change = true,
     })
     setmetatable(o, self)

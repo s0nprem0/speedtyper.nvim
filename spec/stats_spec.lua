@@ -1,11 +1,12 @@
 local eq = assert.are.same
 
 describe("Typo tracker tests", function()
-    local stats = require("speedtyper.stats")
+    local Stats = require("speedtyper.stats")
     local char_info = require("speedtyper.char_info")
+    local stats
 
     before_each(function()
-        stats:reset()
+        stats = Stats:new()
     end)
 
     it("check current character", function()
