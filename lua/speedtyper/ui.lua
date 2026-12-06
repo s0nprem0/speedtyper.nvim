@@ -146,10 +146,13 @@ function UI:open()
     api.nvim_set_hl_ns(vim.g.speedtyper_ns_id)
     require("speedtyper.highlights"):setup()
     self:create_autocmds()
-    self.menu:display_menu()
-    self.hover:set_keymaps()
+    -- set_options() sets modifiable=false, so call it first, then display_menu() will re-enable it
     self:save_options()
     self:set_options()
+    -- display_menu() needs modifiable buffer, so enable it temporarily
+    api.nvim_set_option_value("modifiable", true, { buf = vim.g.speedtyper_bufnr })
+    self.menu:display_menu()
+    self.hover:set_keymaps()
     util.hl("NormalFloat", { link = "speedtyper.hl.bg" })
     util.hl("FloatBorder", { link = "speedtyper.hl.main" })
 end

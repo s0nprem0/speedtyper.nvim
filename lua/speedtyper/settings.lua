@@ -16,7 +16,7 @@ local util = require("speedtyper.util")
 
 ---@class speedtyper.settings.round
 ---@field text_variant table<"punctuation" | "numbers", boolean>
----@field game_mode table<"time" | "word" | "rain" | "custom", boolean>
+---@field game_mode table<"time" | "words" | "rain" | "custom", boolean>
 ---@field length table<"15" | "30" | "60" | "120", boolean>
 
 ---@class speedtyper.settings.general.keymaps

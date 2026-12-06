@@ -137,6 +137,7 @@ end
 ---@param button string
 function Menu:activate_button(button)
     -- Find out in which group the button belongs
+    local should_restart = false
     if settings.round.text_variant[button] ~= nil then
         -- Both can be active at the same time (toggle)
         settings.round.text_variant[button] = not settings.round.text_variant[button]
@@ -146,17 +147,21 @@ function Menu:activate_button(button)
             settings.round.game_mode[b] = false
         end
         settings.round.game_mode[button] = true
+        should_restart = true
     elseif settings.round.length[button] ~= nil then
         -- One needs to be active at all times (radio)
         for b, _ in pairs(settings.round.length) do
             settings.round.length[b] = false
         end
         settings.round.length[button] = true
+        should_restart = true
     end
     self:update_button_lines()
 
-    self.round:end_round()
-    self.round:start_round()
+    if should_restart then
+        self.round:end_round()
+        self.round:start_round()
+    end
 end
 
 ---@private
@@ -169,8 +174,14 @@ function Menu:set_keymaps()
         vim.list_extend(valid_buttons, self.game_mode_buttons)
         vim.list_extend(valid_buttons, self.text_variant_buttons)
         vim.list_extend(valid_buttons, self.length_buttons)
-        if vim.tbl_contains(valid_buttons, button) then
-            self:activate_button(button)
+        -- Text variant buttons are displayed capitalized but stored lowercase
+        -- Length buttons are displayed with 's' suffix (e.g., "15s") but stored without
+        local button_lower = button:lower()
+        local normalized_button = button_lower:gsub("s$", "") -- strip trailing 's' for length buttons
+        if vim.tbl_contains(valid_buttons, normalized_button) then
+            self:activate_button(normalized_button)
+        elseif vim.tbl_contains(valid_buttons, button_lower) then
+            self:activate_button(button_lower)
         end
     end
     util.set_keymaps(
