@@ -58,55 +58,7 @@ function Sounds.new()
         end,
     }
     self.sounds_directory = ("%s/assets/sounds/"):format(util.get_plugin_path())
-
-    self:select_tool()
-    if self.tool == nil then
-        vim.schedule(function()
-            require("speedtyper.notify").notify(
-                "No tools for playing sound available, run ':checkhealth speedtyper' for more information.",
-                vim.log.levels.ERROR
-            )
-        end)
-    else
-        logger:log(("selected sound tool: %s"):format(self.tool))
-    end
     return self
-end
-
-function Sounds:play_keypress_sound()
-    local sound = settings:get_selected("sound_on_keypress")
-    if sound == "off" then
-        return
-    end
-    sound = ("%s%s.ogg"):format(self.sounds_directory, sound)
-    local volume = self:get_volume_for_tool(self.tool, settings:get_selected("sound_volume"))
-
-    local cmd = self.tools[self.tool](sound, volume)
-    vim.system(cmd, {})
-end
-
-function Sounds:play_typo_sound()
-    local sound = settings:get_selected("sound_on_typo")
-    if sound == "off" then
-        return
-    end
-    sound = ("%s%s.ogg"):format(self.sounds_directory, sound)
-    local volume = self:get_volume_for_tool(self.tool, settings:get_selected("sound_volume"))
-
-    local cmd = self.tools[self.tool](sound, volume)
-    vim.system(cmd, {})
-end
-
-function Sounds:play_notification_sound()
-    local sound = settings:get_selected("sound_on_notification")
-    if sound == "off" then
-        return
-    end
-    sound = ("%s%s.ogg"):format(self.sounds_directory, sound)
-    local volume = self:get_volume_for_tool(self.tool, settings:get_selected("sound_volume"))
-
-    local cmd = self.tools[self.tool](sound, volume)
-    vim.system(cmd, {})
 end
 
 ---@private
@@ -144,6 +96,63 @@ function Sounds:select_tool()
         end
     end
     self.tool = nil
+end
+
+---@private
+---ensures a tool is selected, returns false if no tool available
+function Sounds:ensure_tool()
+    if self.tool == nil then
+        self:select_tool()
+        if self.tool == nil then
+            require("speedtyper.notify").notify(
+                "No tools for playing sound available, run ':checkhealth speedtyper' for more information.",
+                vim.log.levels.ERROR
+            )
+            return false
+        else
+            logger:log(("selected sound tool: %s"):format(self.tool))
+        end
+    end
+    return true
+end
+
+function Sounds:play_keypress_sound()
+    if not self:ensure_tool() then return end
+    local sound = settings:get_selected("sound_on_keypress")
+    if sound == "off" then
+        return
+    end
+    sound = ("%s%s.ogg"):format(self.sounds_directory, sound)
+    local volume = self:get_volume_for_tool(self.tool, settings:get_selected("sound_volume"))
+
+    local cmd = self.tools[self.tool](sound, volume)
+    vim.system(cmd, {})
+end
+
+function Sounds:play_typo_sound()
+    if not self:ensure_tool() then return end
+    local sound = settings:get_selected("sound_on_typo")
+    if sound == "off" then
+        return
+    end
+    sound = ("%s%s.ogg"):format(self.sounds_directory, sound)
+    local volume = self:get_volume_for_tool(self.tool, settings:get_selected("sound_volume"))
+
+    local cmd = self.tools[self.tool](sound, volume)
+    vim.system(cmd, {})
+end
+
+function Sounds:play_notification_sound()
+    if not self:ensure_tool() then return end
+    local sound = settings:get_selected("sound_on_notification")
+    if sound == "off" then
+        return
+    end
+    sound = ("%s%s.ogg"):format(self.sounds_directory, sound)
+    local volume = self:get_volume_for_tool(self.tool, settings:get_selected("sound_volume"))
+
+    local cmd = self.tools[self.tool](sound, volume)
+    vim.system(cmd, {})
 end
 
 return Sounds.new()

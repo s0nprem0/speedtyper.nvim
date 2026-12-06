@@ -16,8 +16,6 @@ function M.notify(msg, level)
         return
     end
 
-    require("speedtyper.sounds"):play_notification_sound()
-
     if method == "notify" then
         -- "\n" for nvim configs that don't use nvim-notify
         vim.notify("\n" .. msg, level, { title = "Speedtyper" })
