@@ -94,6 +94,13 @@ function UI:open()
     local cols = vim.o.columns
     local lines = vim.o.lines - vim.o.cmdheight
     local bufnr = api.nvim_create_buf(false, true)
+    -- Ensure buffer has enough lines for the window height
+    local repl = {}
+    for _ = 1, constants.win_height do
+        table.insert(repl, "")
+    end
+    api.nvim_buf_set_lines(bufnr, 0, constants.win_height, false, repl)
+
     local winnr = api.nvim_open_win(bufnr, true, {
         relative = "editor",
         anchor = "NW",

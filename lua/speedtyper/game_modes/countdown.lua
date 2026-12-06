@@ -52,6 +52,16 @@ function Countdown:reset_values()
 end
 
 ---@private
+function Countdown:reset_round_values()
+    for len, active in pairs(settings.round.length) do
+        if active then
+            ---@diagnostic disable-next-line: assign-type-mismatch
+            self.time_sec = tonumber(len)
+        end
+    end
+end
+
+---@private
 ---@return string
 function Countdown:live_progress_text()
     if not settings:get_selected("live_progress") then

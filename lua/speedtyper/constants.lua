@@ -4,19 +4,40 @@ local M = {}
 -- 0-indexed, because most of the buf/win api's use 0-indexing
 
 ---@type integer
-M.win_height = 10
+M.win_height = 16
 
 ---@type integer
 M.menu_first_line = 0
 
 ---@type integer
-M.text_first_line = M.menu_first_line + 3
+M.menu_title_line = 0
+
+---@type integer
+M.menu_separator_line = 1
+
+---@type integer
+M.menu_game_mode_line = 2
+
+---@type integer
+M.menu_text_variant_line = 3
+
+---@type integer
+M.menu_length_line = 4
+
+---@type integer
+M.menu_separator2_line = 5
+
+---@type integer
+M.menu_keymaps_line = 6
+
+---@type integer
+M.text_first_line = M.menu_first_line + 8
 
 ---@type integer
 M.text_num_lines = 3
 
 ---@type integer
-M.text_middle_line = math.floor((M.text_first_line + M.text_num_lines) / 2) + 1
+M.text_middle_line = M.text_first_line + math.floor(M.text_num_lines / 2)
 
 ---@type integer
 M.stats_line = M.text_first_line + M.text_num_lines + 2

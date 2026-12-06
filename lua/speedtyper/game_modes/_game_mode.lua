@@ -37,12 +37,12 @@ function GM:new(o)
 end
 
 function GM:activate()
-    vim.schedule(function()
-        if not util.speedtyper_is_active() then
-            return
-        end
+    -- NOTE: this has to happen synchronously, because some game modes (e.g.
+    -- rain) write to the buffer inside `init()`. Scheduling it lets `init()`
+    -- run first, while the buffer is still non-modifiable.
+    if util.speedtyper_is_active() then
         api.nvim_set_option_value("modifiable", true, { buf = vim.g.speedtyper_bufnr })
-    end)
+    end
     vim.keymap.set("i", "<cr>", "<nop>", { buffer = vim.g.speedtyper_bufnr })
     self:init()
 end
@@ -93,19 +93,6 @@ function GM.enable_completion()
         require("cmp").setup.buffer({ enabled = true })
     end
 end
-
--- TODO:
--- function GM:restart()
---     self:stop()
---
---     vim.schedule(function()
---         api.nvim_set_option_value("modifiable", true, { buf = vim.g.speedtyper_bufnr })
---     end)
---     self:set_extmarks()
---     util.set_cursor_pos(constants.text_first_line + 1, 0, vim.g.speedtyper_winnr)
---     vim.keymap.set("i", "<cr>", "<nop>", { buffer = vim.g.speedtyper_bufnr })
---     self:init()
--- end
 
 -- luacheck: push ignore self
 
@@ -174,6 +161,10 @@ function GM:reset_values() end
 
 ---@protected
 function GM:set_extmarks()
+    -- Clear previous extmarks
+    for _, extm_id in ipairs(self.extm_ids) do
+        pcall(api.nvim_buf_del_extmark, vim.g.speedtyper_bufnr, vim.g.speedtyper_ns_id, extm_id)
+    end
     self.extm_ids = {}
     local n = math.min(constants.text_num_lines, #self.text)
     for i = 1, n do
@@ -515,7 +506,7 @@ function GM:start_game()
     api.nvim_buf_del_extmark(vim.g.speedtyper_bufnr, vim.g.speedtyper_ns_id, self.info_extm_id)
     self.info_extm_id = nil
     vim.schedule(function()
-        util.clear_buffer_lines(vim.g.speedtyper_bufnr, 0, constants.win_height)
+        util.clear_buffer_lines(vim.g.speedtyper_bufnr, constants.text_first_line, constants.win_height)
         self:set_extmarks()
     end)
     self:start_timer()
@@ -532,6 +523,67 @@ function GM:new_game()
 end
 
 ---@protected
+function GM:restart()
+    -- restart the current round with the same text; fall back to a new game if
+    -- there is nothing to restart (e.g. rain mode, which overrides this)
+    if not self.text or #self.text == 0 then
+        self:new_game()
+        return
+    end
+
+    self:stop()
+
+    vim.schedule(function()
+        if not util.speedtyper_is_active() then
+            return
+        end
+
+        local bufnr = vim.g.speedtyper_bufnr
+
+        -- clear the typed text, but keep the menu at the top
+        util.clear_buffer_lines(bufnr, constants.text_first_line, constants.win_height)
+        -- remove typo/char highlights and the previous round's stats labels
+        pcall(
+            api.nvim_buf_clear_namespace,
+            bufnr,
+            vim.g.speedtyper_ns_id,
+            constants.info_line,
+            constants.win_height
+        )
+
+        -- reset round state without regenerating the text
+        self:reset_round_values()
+        self.word_count = 0
+        self.stats:reset()
+        self.ignore_next_change = true
+        self.timer = nil
+
+        -- reset the pace cursor to the start of the same text
+        local line_lengths = vim.iter(self.text)
+            :map(function(line)
+                return #line
+            end)
+            :totable()
+        self.pace_cursor = require("speedtyper.pace_cursor").new(line_lengths)
+
+        self:set_extmarks()
+        self:set_keymaps()
+        util.set_cursor_pos(constants.text_first_line + 1, 0)
+    end)
+end
+
+-- luacheck: push ignore self
+
+---@protected
+---reset the mode-specific round values (time_sec / number_of_words) on restart,
+---without regenerating the text. Child modes override this.
+function GM:reset_round_values()
+    self.time_sec = 0
+end
+
+-- luacheck: pop
+
+---@protected
 function GM:set_keymaps()
     self:update_info_line(self.keymaps_info())
 
@@ -542,6 +594,10 @@ function GM:set_keymaps()
     util.set_keymaps(settings.general.keymaps.new_game, function()
         self:new_game()
     end, { buffer = vim.g.speedtyper_bufnr, desc = "speedtyper: new game" })
+
+    util.set_keymaps(settings.general.keymaps.restart_game, function()
+        self:restart()
+    end, { buffer = vim.g.speedtyper_bufnr, desc = "speedtyper: restart the game" })
 end
 
 ---@return string
@@ -556,22 +612,17 @@ function GM.keymaps_info()
             and table.concat(settings.general.keymaps.new_game, "/")
         or settings.general.keymaps.new_game
 
-    -- TODO: uncomment when you finish restart functionality
-    -- local restart_game = type(settings.general.keymaps.restart_game) == "table"
-    --         ---@diagnostic disable-next-line: param-type-mismatch
-    --         and table.concat(settings.general.keymaps.restart_game, "/")
-    --     or settings.general.keymaps.restart_game
-    -- return util.center_text(
-    --     ("Start game: %s    New game: %s    Restart game: %s"):format(
-    --         start_game,
-    --         new_game,
-    --         restart_game
-    --     ),
-    --     api.nvim_win_get_width(vim.g.speedtyper_winnr)
-    -- )
+    local restart_game = type(settings.general.keymaps.restart_game) == "table"
+            ---@diagnostic disable-next-line: param-type-mismatch
+            and table.concat(settings.general.keymaps.restart_game, "/")
+        or settings.general.keymaps.restart_game
 
     return util.center_text(
-        ("Start Game: %s    New Game: %s"):format(start_game, new_game),
+        ("Start Game: %s    New Game: %s    Restart: %s"):format(
+            start_game,
+            new_game,
+            restart_game
+        ),
         api.nvim_win_get_width(vim.g.speedtyper_winnr)
     )
 end
