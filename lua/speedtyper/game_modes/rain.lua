@@ -31,7 +31,7 @@ function WIS.new(word, direction)
     local win_width = api.nvim_win_get_width(vim.g.speedtyper_winnr)
     local win_height = api.nvim_win_get_height(vim.g.speedtyper_winnr)
     local word_width = api.nvim_strwidth(word)
-    
+
     local start_row, start_col
     if direction == "down" then
         start_row = 0
@@ -136,7 +136,6 @@ Rain.__index = Rain
 function Rain:stop()
     self.enable_completion()
     self.restore_window_size()
-    self.enable_completion()
     if self.timer then
         self.timer:stop()
         self.timer:close()
@@ -172,12 +171,13 @@ function Rain:reset_values()
     self.ignore_next_change = true
     self.text_generator:reset()
     self.text_generator:update_lang()
-    self.wpm = settings:get_selected("rain_starting_wpm")
     self.wpm_increase_interval = settings:get_selected("rain_wpm_increase_interval")
     self.rain_direction = settings:get_selected("rain_direction") or "down"
     self.rain_starting_speed = settings:get_selected("rain_starting_speed") or 30
     self.rain_speed_increase = settings:get_selected("rain_speed_increase") or 1
     self.current_speed = self.rain_starting_speed
+    self.elapsed_time = 0
+    self.stats:reset()
 end
 
 ---@private
@@ -190,11 +190,11 @@ function Rain:update_extmarks(add_new)
         local win_width = api.nvim_win_get_width(vim.g.speedtyper_winnr)
         local win_height = api.nvim_win_get_height(vim.g.speedtyper_winnr)
         local direction = self.rain_direction or "down"
-        
+
         for i = #self.words_in_sight, 1, -1 do
             local wis = self.words_in_sight[i]
             wis:update_extmark()
-            
+
             if direction == "down" then
                 wis.pos[1] = wis.pos[1] + 1
                 -- Check if word went past bottom
@@ -239,10 +239,7 @@ function Rain:update_extmarks(add_new)
             end
         end
     else
-        for i, wis in ipairs(self.words_in_sight) do
-            if wis:check(self.typed_word) then
-                self.clear_box_text()
-            end
+        for _, wis in ipairs(self.words_in_sight) do
             wis:update_extmark()
         end
     end
@@ -254,23 +251,42 @@ function Rain:handle_typing(args)
     -- NOTE: row, col, prev_row, prev_col are zero-indexed positions in the vim's grid (or whatever it's called)
     -- so we'll be adding 1 to them to make them one-indexed because some of the functions we use require one-indexed values
 
-    local row = args.start_row + args.new_end_row
-    local col = args.new_end_row == 0 and (args.start_column + args.new_end_column)
-        or args.new_end_column
-
-    local prev_row = args.start_row + args.old_end_row
-    local prev_col = args.old_end_row == 0 and (args.start_column + args.old_end_column)
-        or args.old_end_column
-
+    -- center_box_text also updates self.typed_word from the input box
     self:center_box_text()
+
+    -- Check whether the typed word matches any word currently in sight
+    local completed_idx = nil
+    for i, wis in ipairs(self.words_in_sight) do
+        if wis:check(self.typed_word) then
+            completed_idx = i
+            break
+        end
+    end
+
+    if completed_idx then
+        local wis = table.remove(self.words_in_sight, completed_idx)
+        self.word_count = self.word_count + 1
+
+        -- count the completed word and its trailing space as correctly typed
+        -- (row = -1 means "do not draw highlights", since rain has no text area)
+        for j = 1, #wis.word do
+            local ch = wis.word:sub(j, j)
+            self.stats:check_curr_char(ch, ch, -1, j)
+        end
+        self.stats:check_curr_char(" ", " ", -1, #wis.word + 1)
+
+        self.typed_word = ""
+        self.clear_box_text()
+    end
+
     self:update_extmarks(false)
 end
 
 ---@private
 function Rain:live_progress_text()
     local direction = self.rain_direction or "down"
-    return string.format("Lives: %d | Speed: %d wpm (+%d/sec) | Dir: %s",
-        self.lives, self.current_speed, self.rain_speed_increase, direction)
+    return string.format("Lives: %d | Time: %.1fs | Speed: %d wpm (+%d/sec) | Dir: %s",
+        self.lives, self.elapsed_time, self.current_speed, self.rain_speed_increase, direction)
 end
 
 ---@private
@@ -320,22 +336,33 @@ end
 function Rain:new_game() end
 
 ---@private
+function Rain:restart() end
+
+---@private
 function Rain:start_timer()
     if not self.timer then
         self.timer = vim.uv.new_timer()
     end
     self.current_speed = self.rain_starting_speed
-    local time_until_speed_increase = self.rain_wpm_increase_interval
+    local time_until_speed_increase = self.wpm_increase_interval
     self.time_sec = constants.min_to_sec / self.current_speed
+    self.elapsed_time = 0
     self.timer:start(
         0,
         100,
         vim.schedule_wrap(function()
+            if not util.speedtyper_is_active() or self.lives <= 0 then
+                self:stop()
+                self:game_over()
+                return
+            end
+
             self.time_sec = self.time_sec + 0.1
+            self.elapsed_time = self.elapsed_time + 0.1
             time_until_speed_increase = time_until_speed_increase - 0.1
 
             if time_until_speed_increase < 0 then
-                time_until_speed_increase = self.rain_wpm_increase_interval
+                time_until_speed_increase = self.wpm_increase_interval
                 self.current_speed = self.current_speed + self.rain_speed_increase
             end
 
@@ -349,6 +376,36 @@ function Rain:start_timer()
                 self.time_sec = self.time_sec - constants.min_to_sec / self.current_speed
             end
         end)
+    )
+end
+
+---@private
+function Rain:game_over()
+    -- Clear all words
+    for _, wis in ipairs(self.words_in_sight) do
+        wis:del_extmark()
+    end
+    self.words_in_sight = {}
+
+    -- Remove the input box borders so they don't overlap the final stats
+    self:clear_input_box()
+
+    -- Display final stats
+    util.clear_buffer_lines(vim.g.speedtyper_bufnr, 0, constants.win_height)
+    self.stats.time = self.elapsed_time
+    self.stats:display_stats()
+
+    -- Show game over message
+    local game_over_text = util.center_text(
+        "Game Over! Lives: 0",
+        api.nvim_win_get_width(vim.g.speedtyper_winnr)
+    )
+    api.nvim_buf_set_lines(
+        vim.g.speedtyper_bufnr,
+        constants.text_middle_line,
+        constants.text_middle_line + 1,
+        false,
+        { game_over_text }
     )
 end
 
@@ -378,8 +435,23 @@ function Rain.restore_window_size()
 end
 
 ---@private
+---remove the border extmarks of the input box (e.g. before redrawing or on game over)
+function Rain:clear_input_box()
+    for _, extm_id in ipairs(self.input_box_border_extm_ids) do
+        pcall(
+            api.nvim_buf_del_extmark,
+            vim.g.speedtyper_bufnr,
+            vim.g.speedtyper_ns_id,
+            extm_id
+        )
+    end
+    self.input_box_border_extm_ids = {}
+end
+
+---@private
 function Rain:draw_input_box()
     -- "╔", "═", "╗", "║", "╝", "═", "╚", "║"
+    self:clear_input_box()
     local speedtyper_win_config = api.nvim_win_get_config(vim.g.speedtyper_winnr)
     local box_width = math.floor(speedtyper_win_config.width / 2)
     local box_left_border = box_width - math.floor(box_width / 2)
@@ -446,9 +518,10 @@ end
 ---@private
 function Rain:center_box_text()
     local box_line = api.nvim_buf_get_lines(vim.g.speedtyper_bufnr, -2, -1, false)[1]
-    local box_text_start, box_text_end = box_line:find("%w+")
+    local box_text_start, box_text_end = box_line:find("%S+")
 
     if box_text_start == nil then
+        self.typed_word = ""
         return
     end
 
@@ -481,7 +554,7 @@ function Rain:add_new_word()
     local max_words = (self.rain_direction == "left" or self.rain_direction == "right")
         and (api.nvim_win_get_width(vim.g.speedtyper_winnr) - 2)
         or (api.nvim_win_get_height(vim.g.speedtyper_winnr) - 2)
-    
+
     if #self.words_in_sight >= max_words then
         -- remove last word
         ---@type speedtyper.rain.word_in_sight

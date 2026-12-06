@@ -7,11 +7,11 @@ List of planned features and bug fixes.
 - [x] change highlight groups
 - [ ] update README
   - [ ] add screenshots and gifs
-- [ ] rain mode (does not count towards stats, it's just for fun)
+- [x] rain mode (does not count towards stats, it's just for fun)
 - [ ] make independent ui
   - [x] hover instructions
   - [x] select game modes in the speedtyper ui (instead of `vim.ui.select` like in v1)
-  - [ ] display requested info in the speedtyper ui
+  - [x] display requested info in the speedtyper ui
 - [x] punctuation game modifier
 - [x] numbers game modifier
 - [ ] if the pace cursor has the same style as the real cursor, then it should be highlighted differently
@@ -21,8 +21,8 @@ List of planned features and bug fixes.
   - [x] accuracy
   - [x] total time
   - [ ] consistency (maaaybe)
-  - [ ] Additional stats and units (the user selects which ones to display)
-    - [ ] wps, cps, cpm
+  - [x] Additional stats and units (shown adaptively when they fit)
+    - [x] wps, cps, cpm
   - [ ] save stats
   - [ ] detect AFK
 - [x] Instructions
@@ -73,11 +73,11 @@ List of planned features and bug fixes.
 - [x] Add vimdoc ci
 - [x] create `health.lua` for dependencies
 - [ ] avoid using `nil` for integer values (see hover and pace_cursor)
-- [ ] rework `stats.lua`
+- [x] rework `stats.lua`
 - [x] get rid of magic constants
 - [x] use `nvim_strwidth` instead of `#str` (because of non-ASCII characters)
 - [x] avoid `closing` and `active` and just check if the buf/win is valid
 - [x] use `vim.g` instead of `speedtyper.globals`
 - [ ] use `vim.tbl_get()` to get values from tables (mainly for settings)
 - [x] move `util.notify()` to a separate module, and play sounds when notifying
-- [ ] fix loop require `sounds` -> `notify` -> `sounds` when there aren't any tools for playing sounds installed
+- [x] fix loop require `sounds` -> `notify` -> `sounds` when there aren't any tools for playing sounds installed

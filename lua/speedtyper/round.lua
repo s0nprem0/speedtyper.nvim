@@ -47,10 +47,6 @@ function Round:set_game_mode()
         self.active_game_mode = custom
     elseif game_mode == "rain" then
         self.active_game_mode = rain
-        -- TODO: remove the next three lines when you finish implementing rain mode
-        require("speedtyper.notify").notify("Rain mode coming soon!", vim.log.levels.WARN)
-        self.active_game_mode = nil
-        return
     else
         require("speedtyper.notify").notify(
             ("Invalid game mode: %s"):format(game_mode),
